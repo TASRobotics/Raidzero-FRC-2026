@@ -12,7 +12,6 @@ import com.ctre.phoenix6.swerve.SwerveRequest;
 import com.pathplanner.lib.auto.AutoBuilder;
 import com.pathplanner.lib.commands.PathfindingCommand;
 import edu.wpi.first.math.geometry.Pose2d;
-import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.GenericHID.RumbleType;
 import edu.wpi.first.wpilibj.smartdashboard.SendableChooser;
@@ -204,8 +203,7 @@ public class Superstructure {
                         .andThen(new WaitCommand(1).alongWith(swerve.stop()))
                         .andThen(Commands.runOnce(() -> {
                             limelight.setUseMt2(true);
-                            swerve.seedFieldCentric(Rotation2d.fromDegrees(limelight.getAverageHeading())
-                                    .plus(Util.isBlueAlliance() ? Rotation2d.kZero : Rotation2d.k180deg));
+                            limelight.seedFieldCentric();
                             limelight.setImuMode(IMU_MODE.INTERNAL_EXTERNAL_ASSIST);
                         })));
 
@@ -253,15 +251,13 @@ public class Superstructure {
                 }))
                 .onFalse(Commands.runOnce(() -> {
                     limelight.setUseMt2(true);
-                    swerve.seedFieldCentric(Rotation2d.fromDegrees(limelight.getAverageHeading())
-                            .plus(Util.isBlueAlliance() ? Rotation2d.kZero : Rotation2d.k180deg));
+                    limelight.seedFieldCentric();
                     limelight.setImuMode(IMU_MODE.INTERNAL_EXTERNAL_ASSIST);
                 }));
 
         operator.leftStick()
                 .and(operator.rightStick())
-                .onTrue(Commands.runOnce(() -> limelight.resetSeed()))
-                .onFalse(Commands.runOnce(() -> limelight.setManualSeed(true)));
+                .onTrue(Commands.runOnce(() -> limelight.resetSeed()));
 
         operator.povRight().onTrue(hood.incrementPitch(Degrees.of(1.0)));
         operator.povLeft().whileTrue(autos.agitateTeleop().repeatedly());
@@ -280,8 +276,7 @@ public class Superstructure {
                 }))
                 .onFalse(Commands.runOnce(() -> {
                     limelight.setUseMt2(true);
-                    swerve.seedFieldCentric(Rotation2d.fromDegrees(limelight.getAverageHeading())
-                            .plus(Util.isBlueAlliance() ? Rotation2d.kZero : Rotation2d.k180deg));
+                    limelight.seedFieldCentric();
                     limelight.setImuMode(IMU_MODE.INTERNAL_EXTERNAL_ASSIST);
                 }));
 

@@ -10,6 +10,7 @@ import edu.wpi.first.networktables.StructPublisher;
 import edu.wpi.first.wpilibj.Timer;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import java.util.function.Supplier;
+import org.littletonrobotics.junction.Logger;
 import raidzero.robot.subsystems.drive.TunerConstants;
 
 public class LimelightState {
@@ -41,6 +42,9 @@ public class LimelightState {
     private Supplier<Double> hoodAngleSupplier;
 
     private double lastValidPose = 0.0;
+    private double lastProcessedTimestamp = Double.NEGATIVE_INFINITY;
+    private boolean reacquiringTags = false;
+    private String lastIgnoreReason = "accepted";
 
     private static final double RECOVERY_FACTOR = 1.25;
 
@@ -201,10 +205,24 @@ public class LimelightState {
         imuData = LimelightHelpers.getIMUData(limelightName);
 
         if (currEstimate != null && currEstimate.pose != null) {
-            ignore = checkIgnore(robotPose);
+            int tagCount = currEstimate.tagCount;
+            if (tagCount <= 0) {
+                reacquiringTags = prevEstimate != null;
+                prevEstimate = null;
+                ignore = true;
+                lastIgnoreReason = "ignoreAll";
+            } else if (isDuplicateTimestamp(currEstimate.timestampSeconds, lastProcessedTimestamp)) {
+                ignore = true;
+                lastIgnoreReason = "duplicate";
+            } else {
+                ignore = checkIgnore(robotPose);
+                lastIgnoreReason = ignore ? getIgnoreReason(robotPose) : "accepted";
+            }
 
             if (!ignore && !ignoreAll) {
                 lastValidPose = Timer.getTimestamp();
+                lastProcessedTimestamp = currEstimate.timestampSeconds;
+                reacquiringTags = false;
 
                 ntPublisher.set(currEstimate.pose);
 
@@ -219,7 +237,27 @@ public class LimelightState {
             prevEstimate = currEstimate;
         } else {
             ignore = false;
+            lastIgnoreReason = "ignoreAll";
+            prevEstimate = null;
+            reacquiringTags = true;
         }
+
+        String camera = limelightName.replace("limelight-", "");
+        Logger.recordOutput(
+                "Limelight/" + camera + "/NT/botpose_wpiblue",
+                LimelightHelpers.getBotPose_wpiBlue(limelightName));
+        Logger.recordOutput(
+                "Limelight/" + camera + "/NT/botpose_orb_wpiblue",
+                LimelightHelpers.getLimelightNTDoubleArray(limelightName, "botpose_orb_wpiblue"));
+        Logger.recordOutput("Vision/" + camera + "/Timestamp",
+                currEstimate == null ? Double.NaN : currEstimate.timestampSeconds);
+        Logger.recordOutput("Vision/" + camera + "/TagCount",
+                currEstimate == null ? 0 : currEstimate.tagCount);
+        Logger.recordOutput("Vision/" + camera + "/TA", LimelightHelpers.getTA(limelightName));
+        Logger.recordOutput("Vision/" + camera + "/Pose",
+                currEstimate == null ? new Pose2d() : currEstimate.pose);
+        Logger.recordOutput("Vision/" + camera + "/Result",
+                ignoreAll ? "ignoreAll" : lastIgnoreReason);
 
         if (imuData != null) {
             SmartDashboard.putNumber(limelightName.split("-")[1] + "RYaw", imuData.robotYaw);
@@ -235,10 +273,23 @@ public class LimelightState {
      *     being ignored
      */
     public Rotation2d getYaw() {
-        LimelightHelpers.PoseEstimate estimate = LimelightHelpers.getBotPoseEstimate_wpiBlue(limelightName);
-        return (ignore || estimate == null || currEstimate == null || currEstimate.pose == null)
+        return (ignore || currEstimate == null || currEstimate.pose == null)
                 ? null
-                : estimate.pose.getRotation();
+                : currEstimate.pose.getRotation();
+    }
+
+    /**
+     * Gets the number of AprilTags in the latest estimate.
+     */
+    public int getTagCount() {
+        return currEstimate == null ? 0 : currEstimate.tagCount;
+    }
+
+    /**
+     * Returns true when an estimate timestamp has already been processed.
+     */
+    public static boolean isDuplicateTimestamp(double timestamp, double lastProcessedTimestamp) {
+        return timestamp <= lastProcessedTimestamp;
     }
 
     /**
@@ -254,31 +305,55 @@ public class LimelightState {
     }
 
     private boolean checkIgnore(Pose2d robotPose) {
-        return !poseInField(currEstimate.pose)
-                || (Math.abs(LimelightHelpers.getBotPose3d_wpiBlue(limelightName)
-                                .getZ())
-                        > 0.4)
-                || (LimelightHelpers.getTA(limelightName) < 0.1)
-                || (prevEstimate != null
-                        && (currEstimate.pose.getTranslation().getDistance(prevEstimate.pose.getTranslation())
-                                        / (currEstimate.timestampSeconds - prevEstimate.timestampSeconds))
-                                > TunerConstants.kSpeedAt12Volts.baseUnitMagnitude())
-                || (prevEstimate != null
-                        && (currEstimate.pose.getTranslation().getDistance(prevEstimate.pose.getTranslation())
-                                > TunerConstants.kSpeedAt12Volts.baseUnitMagnitude() * 0.02))
-                || (seededRobot
-                        && currEstimate != null
-                        && (currEstimate.pose.getTranslation().getDistance(robotPose.getTranslation())
-                                > TunerConstants.kSpeedAt12Volts.baseUnitMagnitude() * 0.2)
-                        && (lastValidPose <= 0.0
-                                || currEstimate.pose.getTranslation().getDistance(robotPose.getTranslation())
-                                        > TunerConstants.kSpeedAt12Volts.baseUnitMagnitude()
-                                                * (Timer.getTimestamp() - lastValidPose)
-                                                * RECOVERY_FACTOR))
-                || (currEstimate.rawFiducials.length > 0
-                        && currEstimate.rawFiducials[0].ambiguity > 0.5
-                        && currEstimate.rawFiducials[0].distToCamera > 5.5)
-                || currEstimate.pose.equals(new Pose2d(0, 0, Rotation2d.fromDegrees(0)));
+        return !getIgnoreReason(robotPose).equals("accepted");
+    }
+
+    private String getIgnoreReason(Pose2d robotPose) {
+        if (!poseInField(currEstimate.pose)) {
+            return "field";
+        }
+        if (Math.abs(LimelightHelpers.getBotPose3d_wpiBlue(limelightName).getZ()) > 0.4) {
+            return "z";
+        }
+        double minTa = SmartDashboard.getNumber("Vision/MinTA", 0.1);
+        if (LimelightHelpers.getTA(limelightName) < minTa) {
+            return "ta";
+        }
+        if (currEstimate.tagCount <= 0) {
+            return "ignoreAll";
+        }
+        if (!reacquiringTags && prevEstimate != null
+                && (currEstimate.pose.getTranslation().getDistance(prevEstimate.pose.getTranslation())
+                                / Math.max(
+                                        currEstimate.timestampSeconds - prevEstimate.timestampSeconds,
+                                        1e-6))
+                        > TunerConstants.kSpeedAt12Volts.baseUnitMagnitude()) {
+            return "speed";
+        }
+        if (!reacquiringTags && prevEstimate != null
+                && currEstimate.pose.getTranslation().getDistance(prevEstimate.pose.getTranslation())
+                        > TunerConstants.kSpeedAt12Volts.baseUnitMagnitude() * 0.02) {
+            return "step";
+        }
+        if (seededRobot
+                && currEstimate.pose.getTranslation().getDistance(robotPose.getTranslation())
+                        > TunerConstants.kSpeedAt12Volts.baseUnitMagnitude() * 0.2
+                && (lastValidPose <= 0.0
+                        || currEstimate.pose.getTranslation().getDistance(robotPose.getTranslation())
+                                > TunerConstants.kSpeedAt12Volts.baseUnitMagnitude()
+                                        * (Timer.getTimestamp() - lastValidPose)
+                                        * RECOVERY_FACTOR)) {
+            return "recovery";
+        }
+        if (currEstimate.rawFiducials.length > 0
+                && currEstimate.rawFiducials[0].ambiguity > 0.5
+                && currEstimate.rawFiducials[0].distToCamera > 5.5) {
+            return "ambiguity";
+        }
+        if (currEstimate.pose.equals(new Pose2d(0, 0, Rotation2d.fromDegrees(0)))) {
+            return "zero";
+        }
+        return "accepted";
     }
 
     /**

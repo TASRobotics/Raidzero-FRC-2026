@@ -6,6 +6,7 @@ import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.Timer;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
+import org.littletonrobotics.junction.Logger;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Map;
@@ -13,6 +14,7 @@ import raidzero.lib.ElasticLib;
 import raidzero.lib.ElasticLib.Notification;
 import raidzero.lib.ElasticLib.NotificationLevel;
 import raidzero.lib.LimelightState;
+import raidzero.lib.Util;
 import raidzero.robot.subsystems.turret.Hood;
 
 public class Limelight {
@@ -126,14 +128,97 @@ public class Limelight {
     }
 
     public double getAverageHeading() {
-        return limes.stream()
-                .map(LimelightState::getYaw)
-                .filter(java.util.Objects::nonNull)
-                .map(Rotation2d::getDegrees)
-                .filter(z -> !Double.isNaN(z))
-                .mapToDouble(Double::doubleValue)
-                .average()
-                .orElse(Double.NaN);
+        double sinSum = 0.0;
+        double cosSum = 0.0;
+        int count = 0;
+
+        for (LimelightState state : limes) {
+            Rotation2d yaw = state.getYaw();
+            if (yaw != null && !Double.isNaN(yaw.getDegrees())) {
+                double radians = yaw.getRadians();
+                sinSum += Math.sin(radians);
+                cosSum += Math.cos(radians);
+                count++;
+            }
+        }
+
+        if (count == 0) {
+            return Double.NaN;
+        }
+
+        return Math.toDegrees(Math.atan2(sinSum, cosSum));
+    }
+
+    /**
+     * Returns the circular average of a set of headings.
+     *
+     * @param headings Heading samples in degrees
+     * @return Circular average in degrees, or NaN when no values are supplied
+     */
+    public static double averageHeadings(Collection<Double> headings) {
+        double sinSum = 0.0;
+        double cosSum = 0.0;
+        int count = 0;
+
+        for (Double heading : headings) {
+            if (heading != null && !Double.isNaN(heading) && !Double.isInfinite(heading)) {
+                double radians = Math.toRadians(heading);
+                sinSum += Math.sin(radians);
+                cosSum += Math.cos(radians);
+                count++;
+            }
+        }
+
+        return count == 0 ? Double.NaN : Math.toDegrees(Math.atan2(sinSum, cosSum));
+    }
+
+    /**
+     * Seeds the drivetrain heading from valid Limelight estimates.
+     *
+     * @return True if the heading was seeded
+     */
+    public boolean seedFieldCentric() {
+        double before = swerve.getState().Pose.getRotation().getDegrees();
+        Logger.recordOutput("Vision/Seed/Before", before);
+        java.util.ArrayList<Double> cameraYaws = new java.util.ArrayList<>();
+        java.util.ArrayList<Integer> cameraTagCounts = new java.util.ArrayList<>();
+        for (LimelightState state : limes) {
+            Rotation2d yaw = state.getYaw();
+            if (yaw != null) {
+                cameraYaws.add(yaw.getDegrees());
+            }
+            cameraTagCounts.add(state.getTagCount());
+        }
+        Logger.recordOutput("Vision/Seed/CameraYaws", cameraYaws.stream().mapToDouble(Double::doubleValue).toArray());
+        Logger.recordOutput("Vision/Seed/CameraTagCounts",
+                cameraTagCounts.stream().mapToInt(Integer::intValue).toArray());
+
+        double yawRate =
+                swerve.getPigeon2().getAngularVelocityZWorld().getValueAsDouble();
+        if (Math.abs(yawRate) > 45.0) {
+            Logger.recordOutput("Vision/Seed/Value", Double.NaN);
+            Logger.recordOutput("Vision/Seed/After", before);
+            ElasticLib.sendNotification(
+                    new Notification(NotificationLevel.WARNING, "LL", "Seed refused while robot is turning"));
+            return false;
+        }
+
+        double heading = getAverageHeading();
+        Logger.recordOutput("Vision/Seed/Value", heading);
+        if (Double.isNaN(heading) || Double.isInfinite(heading)) {
+            Logger.recordOutput("Vision/Seed/After", before);
+            ElasticLib.sendNotification(
+                    new Notification(NotificationLevel.WARNING, "LL", "Seed refused: no Limelight tags"));
+            return false;
+        }
+
+        swerve.seedFieldCentric(
+                Rotation2d.fromDegrees(heading)
+                        .plus(Util.isBlueAlliance() ? Rotation2d.kZero : Rotation2d.k180deg));
+        Logger.recordOutput(
+                "Vision/Seed/After",
+                swerve.getState().Pose.getRotation().getDegrees());
+        return true;
     }
 
     /**
@@ -153,23 +238,15 @@ public class Limelight {
 
     /** Manually resets the seeding process */
     public void resetSeed() {
-        ElasticLib.sendNotification(new Notification(NotificationLevel.WARNING, "LL", "RESET CALLED"));
-
-        // seedInterval.stop();
-        // seedTimer.stop();
-        // seedInterval.reset();
-        // seedTimer.reset();
-
-        // seededPigeon = false;
-        // manualSeed = false;
-        // headingReadings.clear();
-
-        // seedInterval.start();
-        // seedTimer.start();
-
-        // for (LimelightState state : limes) {
-        // state.setSeededPose(false);
-        // }
+        setUseMt2(false);
+        setImuMode(LimelightState.IMU_MODE.EXTERNAL_SEED);
+        boolean seeded = seedFieldCentric();
+        setUseMt2(true);
+        setImuMode(LimelightState.IMU_MODE.INTERNAL_EXTERNAL_ASSIST);
+        ElasticLib.sendNotification(
+                seeded
+                        ? new Notification(NotificationLevel.INFO, "LL", "RESET/SEED completed")
+                        : new Notification(NotificationLevel.WARNING, "LL", "RESET/SEED refused"));
     }
 
     /**
@@ -183,15 +260,48 @@ public class Limelight {
 
     /** The main loop of the Limelight odometry thread */
     public void loop() {
+        if (!SmartDashboard.containsKey("Vision/FuseMT2Heading")) {
+            SmartDashboard.putBoolean("Vision/FuseMT2Heading", true);
+        }
+        if (!SmartDashboard.containsKey("Vision/StdBase")) {
+            SmartDashboard.putNumber("Vision/StdBase", 0.5);
+        }
+        if (!SmartDashboard.containsKey("Vision/MinTA")) {
+            SmartDashboard.putNumber("Vision/MinTA", 0.1);
+        }
+        if (!SmartDashboard.containsKey("Vision/HeadingResync")) {
+            SmartDashboard.putBoolean("Vision/HeadingResync", false);
+        }
+
         if (Math.abs(swerve.getPigeon2().getAngularVelocityZWorld().getValueAsDouble()) > 720) {
             ignoreAllLimes = true;
         } else {
             ignoreAllLimes = false;
         }
 
+        double stdBase = SmartDashboard.getNumber("Vision/StdBase", 0.5);
+        double headingStdRadians = SmartDashboard.getBoolean("Vision/FuseMT2Heading", true)
+                ? edu.wpi.first.math.util.Units.degreesToRadians(10)
+                : 9999999.0;
+
         for (LimelightState state : limes) {
-            state.update(ignoreAllLimes, !DriverStation.isDisabled() && useMt2, swerve.getState().Pose);
+            state.update(
+                    ignoreAllLimes,
+                    stdBase,
+                    stdBase,
+                    headingStdRadians,
+                    !DriverStation.isDisabled() && useMt2,
+                    swerve.getState().Pose);
         }
+
+        Logger.recordOutput("Swerve/EstimatedPose", swerve.getState().Pose);
+        Logger.recordOutput(
+                "Swerve/RawHeading",
+                swerve.getPigeon2().getYaw().getValueAsDouble());
+        Logger.recordOutput("Vision/PoseHeading", swerve.getState().Pose.getRotation().getDegrees());
+        Logger.recordOutput(
+                "Vision/PigeonYaw",
+                swerve.getPigeon2().getYaw().getValueAsDouble());
 
         // if (!seededPigeon && seedTimer.get() < 15 && seedInterval.hasElapsed(0.25)) {
         // Rotation2d rotation;
