@@ -6,10 +6,10 @@ import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.Timer;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
-import org.littletonrobotics.junction.Logger;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Map;
+import org.littletonrobotics.junction.Logger;
 import raidzero.lib.ElasticLib;
 import raidzero.lib.ElasticLib.Notification;
 import raidzero.lib.ElasticLib.NotificationLevel;
@@ -191,12 +191,14 @@ public class Limelight {
             }
             cameraTagCounts.add(state.getTagCount());
         }
-        Logger.recordOutput("Vision/Seed/CameraYaws", cameraYaws.stream().mapToDouble(Double::doubleValue).toArray());
-        Logger.recordOutput("Vision/Seed/CameraTagCounts",
+        Logger.recordOutput(
+                "Vision/Seed/CameraYaws",
+                cameraYaws.stream().mapToDouble(Double::doubleValue).toArray());
+        Logger.recordOutput(
+                "Vision/Seed/CameraTagCounts",
                 cameraTagCounts.stream().mapToInt(Integer::intValue).toArray());
 
-        double yawRate =
-                swerve.getPigeon2().getAngularVelocityZWorld().getValueAsDouble();
+        double yawRate = swerve.getPigeon2().getAngularVelocityZWorld().getValueAsDouble();
         if (Math.abs(yawRate) > 45.0) {
             Logger.recordOutput("Vision/Seed/Value", Double.NaN);
             Logger.recordOutput("Vision/Seed/After", before);
@@ -215,11 +217,9 @@ public class Limelight {
         }
 
         swerve.seedFieldCentric(
-                Rotation2d.fromDegrees(heading)
-                        .plus(Util.isBlueAlliance() ? Rotation2d.kZero : Rotation2d.k180deg));
+                Rotation2d.fromDegrees(heading).plus(Util.isBlueAlliance() ? Rotation2d.kZero : Rotation2d.k180deg));
         Logger.recordOutput(
-                "Vision/Seed/After",
-                swerve.getState().Pose.getRotation().getDegrees());
+                "Vision/Seed/After", swerve.getState().Pose.getRotation().getDegrees());
         return true;
     }
 
@@ -297,13 +297,10 @@ public class Limelight {
         }
 
         Logger.recordOutput("Swerve/EstimatedPose", swerve.getState().Pose);
+        Logger.recordOutput("Swerve/RawHeading", swerve.getPigeon2().getYaw().getValueAsDouble());
         Logger.recordOutput(
-                "Swerve/RawHeading",
-                swerve.getPigeon2().getYaw().getValueAsDouble());
-        Logger.recordOutput("Vision/PoseHeading", swerve.getState().Pose.getRotation().getDegrees());
-        Logger.recordOutput(
-                "Vision/PigeonYaw",
-                swerve.getPigeon2().getYaw().getValueAsDouble());
+                "Vision/PoseHeading", swerve.getState().Pose.getRotation().getDegrees());
+        Logger.recordOutput("Vision/PigeonYaw", swerve.getPigeon2().getYaw().getValueAsDouble());
 
         // if (!seededPigeon && seedTimer.get() < 15 && seedInterval.hasElapsed(0.25)) {
         // Rotation2d rotation;

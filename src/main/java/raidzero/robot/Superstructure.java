@@ -255,9 +255,7 @@ public class Superstructure {
                     limelight.setImuMode(IMU_MODE.INTERNAL_EXTERNAL_ASSIST);
                 }));
 
-        operator.leftStick()
-                .and(operator.rightStick())
-                .onTrue(Commands.runOnce(() -> limelight.resetSeed()));
+        operator.leftStick().and(operator.rightStick()).onTrue(Commands.runOnce(() -> limelight.resetSeed()));
 
         operator.povRight().onTrue(hood.incrementPitch(Degrees.of(1.0)));
         operator.povLeft().whileTrue(autos.agitateTeleop().repeatedly());

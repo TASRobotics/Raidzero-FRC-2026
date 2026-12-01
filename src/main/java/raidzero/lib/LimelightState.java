@@ -244,20 +244,16 @@ public class LimelightState {
 
         String camera = limelightName.replace("limelight-", "");
         Logger.recordOutput(
-                "Limelight/" + camera + "/NT/botpose_wpiblue",
-                LimelightHelpers.getBotPose_wpiBlue(limelightName));
+                "Limelight/" + camera + "/NT/botpose_wpiblue", LimelightHelpers.getBotPose_wpiBlue(limelightName));
         Logger.recordOutput(
                 "Limelight/" + camera + "/NT/botpose_orb_wpiblue",
                 LimelightHelpers.getLimelightNTDoubleArray(limelightName, "botpose_orb_wpiblue"));
-        Logger.recordOutput("Vision/" + camera + "/Timestamp",
-                currEstimate == null ? Double.NaN : currEstimate.timestampSeconds);
-        Logger.recordOutput("Vision/" + camera + "/TagCount",
-                currEstimate == null ? 0 : currEstimate.tagCount);
+        Logger.recordOutput(
+                "Vision/" + camera + "/Timestamp", currEstimate == null ? Double.NaN : currEstimate.timestampSeconds);
+        Logger.recordOutput("Vision/" + camera + "/TagCount", currEstimate == null ? 0 : currEstimate.tagCount);
         Logger.recordOutput("Vision/" + camera + "/TA", LimelightHelpers.getTA(limelightName));
-        Logger.recordOutput("Vision/" + camera + "/Pose",
-                currEstimate == null ? new Pose2d() : currEstimate.pose);
-        Logger.recordOutput("Vision/" + camera + "/Result",
-                ignoreAll ? "ignoreAll" : lastIgnoreReason);
+        Logger.recordOutput("Vision/" + camera + "/Pose", currEstimate == null ? new Pose2d() : currEstimate.pose);
+        Logger.recordOutput("Vision/" + camera + "/Result", ignoreAll ? "ignoreAll" : lastIgnoreReason);
 
         if (imuData != null) {
             SmartDashboard.putNumber(limelightName.split("-")[1] + "RYaw", imuData.robotYaw);
@@ -273,9 +269,7 @@ public class LimelightState {
      *     being ignored
      */
     public Rotation2d getYaw() {
-        return (ignore || currEstimate == null || currEstimate.pose == null)
-                ? null
-                : currEstimate.pose.getRotation();
+        return (ignore || currEstimate == null || currEstimate.pose == null) ? null : currEstimate.pose.getRotation();
     }
 
     /**
@@ -322,15 +316,15 @@ public class LimelightState {
         if (currEstimate.tagCount <= 0) {
             return "ignoreAll";
         }
-        if (!reacquiringTags && prevEstimate != null
+        if (!reacquiringTags
+                && prevEstimate != null
                 && (currEstimate.pose.getTranslation().getDistance(prevEstimate.pose.getTranslation())
-                                / Math.max(
-                                        currEstimate.timestampSeconds - prevEstimate.timestampSeconds,
-                                        1e-6))
+                                / Math.max(currEstimate.timestampSeconds - prevEstimate.timestampSeconds, 1e-6))
                         > TunerConstants.kSpeedAt12Volts.baseUnitMagnitude()) {
             return "speed";
         }
-        if (!reacquiringTags && prevEstimate != null
+        if (!reacquiringTags
+                && prevEstimate != null
                 && currEstimate.pose.getTranslation().getDistance(prevEstimate.pose.getTranslation())
                         > TunerConstants.kSpeedAt12Volts.baseUnitMagnitude() * 0.02) {
             return "step";
