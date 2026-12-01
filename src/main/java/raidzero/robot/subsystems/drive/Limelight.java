@@ -48,27 +48,29 @@ public class Limelight {
         seededPigeon = false;
         manualSeed = false;
 
+        // Front-only pose for field-map / tape verification. Left/right/rear stay
+        // constructed but on OBJECT so they never feed addVisionMeasurement.
         frontState = new LimelightState(
                 "limelight-front",
-                LimelightState.PIPELINE.OBJECT,
+                LimelightState.PIPELINE.TAG,
                 () -> swerve.getState().Pose.getRotation().getDegrees(),
                 () -> swerve.getPigeon2().getAngularVelocityZWorld().getValueAsDouble(),
                 swerve::addVisionMeasurement);
         rightState = new LimelightState(
                 "limelight-right",
-                LimelightState.PIPELINE.TAG,
+                LimelightState.PIPELINE.OBJECT,
                 () -> swerve.getState().Pose.getRotation().getDegrees(),
                 () -> swerve.getPigeon2().getAngularVelocityZWorld().getValueAsDouble(),
                 swerve::addVisionMeasurement);
         rearState = new LimelightState(
                 "limelight-rear",
-                LimelightState.PIPELINE.TAG,
+                LimelightState.PIPELINE.OBJECT,
                 () -> swerve.getState().Pose.getRotation().getDegrees(),
                 () -> swerve.getPigeon2().getAngularVelocityZWorld().getValueAsDouble(),
                 swerve::addVisionMeasurement);
         leftState = new LimelightState(
                 "limelight-left",
-                LimelightState.PIPELINE.TAG,
+                LimelightState.PIPELINE.OBJECT,
                 () -> swerve.getState().Pose.getRotation().getDegrees(),
                 () -> swerve.getPigeon2().getAngularVelocityZWorld().getValueAsDouble(),
                 swerve::addVisionMeasurement);
